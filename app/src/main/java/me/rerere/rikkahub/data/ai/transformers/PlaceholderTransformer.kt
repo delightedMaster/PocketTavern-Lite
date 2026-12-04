@@ -460,7 +460,7 @@ object PlaceholderTransformer : InputMessageTransformer, KoinComponent {
                 snapshot
             }
 
-        val result = messages.map { msg ->
+        val result = messages.mapNotNull { msg ->
             // 按消息冻结宏渲染：存储的历史消息 id 稳定、内容不可变，但其文本里的宏
             // （最典型是把含 {{time}}/{{idleDuration}} 示例的文档/README 粘进对话）
             // 每轮请求都重新渲染 → 该消息每次请求内容都变，其后的缓存全部失效。
@@ -470,7 +470,7 @@ object PlaceholderTransformer : InputMessageTransformer, KoinComponent {
             val renderKey = "${ctx.assistant.id}:${msg.id}"
             val contentHash = textParts.hashCode()
             val cachedRender = frozenMessageRenders[renderKey]?.takeIf { it.first == contentHash }?.second
-            if (cachedRender != null) {
+            val updated = if (cachedRender != null) {
                 msg.copy(
                     parts = msg.parts.mapIndexed { i, part ->
                         val t = cachedRender.getOrNull(i)
@@ -506,6 +506,14 @@ object PlaceholderTransformer : InputMessageTransformer, KoinComponent {
                         if (part is UIMessagePart.Text && t != null) part.copy(text = t) else part
                     }
                 )
+            }
+            // 纯 {{setvar}} / {{// 注释}} 预设条目展开后只剩空白，过滤掉避免向接口发几十条空 system 消息
+            if (updated.isSynthetic && updated.parts.isNotEmpty() &&
+                updated.parts.all { it is UIMessagePart.Text && it.text.isBlank() }
+            ) {
+                null
+            } else {
+                updated
             }
         }
         vars.flush()
@@ -591,7 +599,7 @@ object PlaceholderTransformer : InputMessageTransformer, KoinComponent {
             generationType = ctx.generationType,
             turnFrozen = frozen,
             // 复用冻结快照的后续步骤不允许再执行变量副作用（首步已执行并 flush）
-            allowVarMutations = reusedFrozen,
+            allowVarMutations = !reusedFrozen,
         )
         result = engine.substitute(result, placeholderCtx)
 

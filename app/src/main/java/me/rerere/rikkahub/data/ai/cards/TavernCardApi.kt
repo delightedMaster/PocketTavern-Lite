@@ -62,6 +62,13 @@ const val TAVERN_CARD_SHIM = """
     getMvuData: function (options) { return call('mvuGet', options || { type: 'chat' }); },
     replaceMvuData: function (data, options) { return call('mvuReplace', { data: data, type: (options && options.type) || 'message' }); }
   };
+  window.SillyTavern = {
+    getContext: function () {
+      var ctx = call('getContext') || {};
+      ctx.getCurrentChatId = function () { return ctx.chatId; };
+      return ctx;
+    }
+  };
   function installComposer() {
     if (document.getElementById('send_textarea')) return;
     var root = document.body || document.documentElement;
@@ -288,9 +295,9 @@ fun cardDocument(source: String, textColor: String = "", dark: Boolean = false):
     val html = Regex("<html[^>]*>", RegexOption.IGNORE_CASE)
     if (html.containsMatchIn(trimmed)) {
         return if (head.containsMatchIn(trimmed)) {
-            head.replaceFirst(trimmed, "$0$headInjection")
+            head.replaceFirst(trimmed) { it.value + headInjection }
         } else {
-            html.replaceFirst(trimmed, "$0<head>$headInjection</head>")
+            html.replaceFirst(trimmed) { it.value + "<head>$headInjection</head>" }
         }
     }
     return """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">$headInjection</head><body>$trimmed</body></html>"""
@@ -348,6 +355,10 @@ data class CardWorld(
     val currentMessageId: String,
     /** Current composer text, read by the card's `#send_textarea`. */
     val input: String = "",
+    /** Chat/character identifiers exposed via `SillyTavern.getContext()`. */
+    val chatId: String = "",
+    val characterId: String = "",
+    val groupId: String = "",
 )
 
 data class CardEffect(
@@ -374,6 +385,16 @@ fun handleCardRequest(world: CardWorld, requestJson: String): CardEffect {
                 ?.let(::JsonPrimitive) ?: JsonNull),
         )
         "getLastMessageId" -> CardEffect(okJson(JsonPrimitive(world.messages.lastIndex)))
+        "getContext" -> CardEffect(
+            okJson(
+                buildJsonObject {
+                    put("chatId", world.chatId)
+                    put("characterId", world.characterId)
+                    put("groupId", world.groupId)
+                    put("onlineStatus", "connected")
+                }
+            )
+        )
         "getVariables" -> CardEffect(okJson(variablesJson(variablesOf(world, scopeOf(payload)))))
         "setVariables", "replaceVariables" -> assignVariables(world, payload)
         "triggerSlash" -> CardEffect(
@@ -468,7 +489,7 @@ fun selectMessages(messages: List<CardMessage>, range: JsonElement?): List<CardM
 }
 
 private fun slice(messages: List<CardMessage>, start: Int, end: Int): List<CardMessage> {
-    if (messages.isEmpty()) return emptyList()
+    if (messages.isEmpty() || start > messages.lastIndex || end < 0 || end < start) return emptyList()
     val from = start.coerceIn(0, messages.lastIndex)
     val to = (end + 1).coerceIn(from, messages.size)
     return messages.subList(from, to)

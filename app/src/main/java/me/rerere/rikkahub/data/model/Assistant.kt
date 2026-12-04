@@ -144,13 +144,15 @@ private val regexCache = SimpleCache.builder<String, Result<Regex>>()
     .expireAfterWrite(10, TimeUnit.MINUTES)
     .build()
 
+private val SLASH_FORM_REGEX = Regex("""^/(.*)/([a-z]*)$""", RegexOption.DOT_MATCHES_ALL)
+
 /**
  * 解析酒馆正则写法：纯 pattern，或 `/pattern/flags` 内联形式。
  * 不识别的修饰符返回失败（message 说明是哪个修饰符），调用方据此给出提示。
  */
 fun parseTavernRegex(pattern: String): Result<Regex> = runCatching {
     // 官方酒馆脚本支持 /pattern/flags 内联形式（如 /(?<=x)y/
-    val slashForm = Regex("""^/(.*)/([a-z]*)$""", RegexOption.DOT_MATCHES_ALL).matchEntire(pattern)
+    val slashForm = SLASH_FORM_REGEX.matchEntire(pattern)
     if (slashForm != null) {
         val body = slashForm.groupValues[1]
         val flagChars = slashForm.groupValues[2]
@@ -171,6 +173,12 @@ fun parseTavernRegex(pattern: String): Result<Regex> = runCatching {
     } else {
         Regex(pattern)
     }
+}
+
+/** `/pattern/flags` 仅在含 `g` 标志时全局替换；非斜杠纯 pattern 默认全局替换以兼容旧脚本。 */
+private fun isGlobalTavernRegex(pattern: String): Boolean {
+    val slashForm = SLASH_FORM_REGEX.matchEntire(pattern) ?: return true
+    return 'g' in slashForm.groupValues[2]
 }
 
 private fun compileRegexCached(pattern: String): Regex? {
@@ -272,49 +280,43 @@ private fun resolveReplacement(replaceString: String): String {
 private fun replaceWithRegex(input: String, regex: AssistantRegex): String {
     val compiled = compileRegexCached(regex.findRegex)
     val replacement = resolveReplacement(regex.replaceString)
+    val replaceAll = isGlobalTavernRegex(regex.findRegex)
     if (compiled != null) {
-        try {
-            return input.replace(regex = compiled, replacement = replacement)
-        } catch (e: Exception) {
-            // 走降级路径：见 applyReplacementManually 的说明
-            return applyReplacementManually(input, compiled, replacement) ?: input
-        }
+        // 统一走 JS 语义替换：Java/Kotlin 的 Regex.replace (Matcher.appendReplacement) 会把替换串里的
+        // 所有反斜杠当转义吞掉（把前端卡 <script> 里的 `\/`、`\n`、`\s`、`\\` 静默毁成 SyntaxError），
+        // 且遇 `${...}` 会抛 IllegalArgumentException；同时按酒馆 JS 规则尊重 `/g` 标志。
+        return applyReplacementManually(input, compiled, replacement, replaceAll) ?: input
     }
-    // 编译失败：尝试变长 lookbehind 模拟（官方 JS 引擎支持
-    val simulated = VariableLookbehind.replace(input, regex.findRegex, replacement)
+    // 编译失败：尝试变长 lookbehind 模拟（官方 JS 引擎支持）
+    val simulated = VariableLookbehind.replace(input, regex.findRegex, replacement, replaceAll)
     return simulated ?: input
 }
 
 /**
- * 逐匹配手动应用替换串。
- *
- * 为什么需要它：Kotlin 的 `Regex.replace` 把替换串里的 `$` 一概当作组引用，
- * 遇到 `$1` 之外的写法会抛 `IllegalArgumentException: Illegal group reference`。
- * 而酒馆正则的替换串常常是**整段 HTML 文档**，里面 `$` 属于 CSS/JS 语法——
- * 典型如 JS 模板字符串 `${i + 4}`、`${characterName}`，它们不是组引用。
- *
- * 实测一张 iPhone UI 卡：findRegex 命中 3253 字符，
- * 替换串 157901 字符里含 110 处 `${...}`，标准 replace 直接抛异常；
- * 而旧代码在 catch 里 `return input`，于是**静默地什么都不替换**，
- * 表现为「卡的正则明明解析成功、也匹配到了，但标签原样显示成纯文本」。
- *
- * 官方酒馆跑在 JS 引擎上，`String.replace` 对不存在的命名组不会抛异常
- * （替换为空串），所以同一张卡在酒馆里正常。这里用同样的语义兜底。
+ * 逐匹配按 JS `String.prototype.replace` 语义应用替换串：
+ * - 反斜杠 `\` 原样保留（不破坏 HTML/JS 卡片里的 `\/`、`\n`、`\\s` 等字面量）；
+ * - 支持 `$$`、`$0`/`$N`、`$&`、`` $` ``、`$`'`、`$ <name>`、`${name}`，未匹配或不存在的组替换为空串；
+ * - [replaceAll] 为 false 时（如 `/pattern/i` 未带 `g` 标志）仅替换首个匹配。
  */
-private fun applyReplacementManually(input: String, compiled: Regex, replacement: String): String? {
+private fun applyReplacementManually(
+    input: String,
+    compiled: Regex,
+    replacement: String,
+    replaceAll: Boolean = true,
+): String? {
     return runCatching {
+        val matches = if (replaceAll) compiled.findAll(input) else sequenceOf(compiled.find(input)).filterNotNull()
         val out = StringBuilder()
         var last = 0
-        for (m in compiled.findAll(input)) {
+        var matched = false
+        for (m in matches) {
+            matched = true
             out.append(input, last, m.range.first)
-            out.append(VariableLookbehind.applyReplacement(m, replacement))
+            out.append(VariableLookbehind.applyReplacement(input, m, replacement))
             last = m.range.last + 1
         }
-        // 注意：不要写成 out.append(input, last)。
-        // Kotlin 对 StringBuilder 没有 (CharSequence,
-        // 两参调用会被解析成 append(input) + append(last)，
-        // 即「把整段原文再追加一遍，末尾拼上偏移量」，
-        // 实测产出形如 "...</mainbody>3253" 的脏数据（3253 就是
+        if (!matched) return input
+        // 注意：不要写成 out.append(input, last)（会调用 vararg append）
         out.append(input.substring(last))
         out.toString()
     }.getOrNull()
@@ -329,7 +331,7 @@ private fun applyReplacementManually(input: String, compiled: Regex, replacement
  * 3. 验证通过的匹配手动应用替换字符串（支持 $N / ${name} / $& 引用）
  */
 private object VariableLookbehind {
-    fun replace(input: String, pattern: String, replacement: String): String? {
+    fun replace(input: String, pattern: String, replacement: String, replaceAll: Boolean = true): String? {
         val leading = extractLeadingLookbehinds(pattern) ?: return null
         val (assertions, body) = leading
         if (body.isEmpty()) return null
@@ -348,8 +350,9 @@ private object VariableLookbehind {
             }
             if (!pass) continue
             out.append(input, last, m.range.first)
-            out.append(applyReplacement(m, replacement))
+            out.append(applyReplacement(input, m, replacement))
             last = m.range.last + 1
+            if (!replaceAll) break
         }
         // 不能写 out.append(input, last)：会解析成 append(vararg Any?)，把整段原文和偏移量追加进去
         out.append(input.substring(last))
@@ -450,33 +453,45 @@ private object VariableLookbehind {
         null
     }
 
-    /** 手动应用替换字符串：$N、${name}、$&（=$0）、\$ 与 \\ 转义。 */
-    internal fun applyReplacement(m: MatchResult, replacement: String): String {
-        val sb = StringBuilder()
+    /**
+     * 按 JS `String.prototype.replace` 语义应用替换字符串：
+     * - 反斜杠 `\` 一律原样保留（JS 替换串中 `\` 不是转义符，避免破坏 `<script>` 中的 `\/`、`\n`、`\\s`）；
+     * - 支持 `$$`（字面 `$`）、`$&`（完整匹配）、`` $` ``（匹配前文本）、`$'`（匹配后文本）、
+     *   `$<name>` / `${name}`（命名组，不存在为空串）、`$N`（捕获组，未匹配为空串）。
+     */
+    internal fun applyReplacement(input: String, m: MatchResult, replacement: String): String {
+        val sb = StringBuilder(replacement.length)
+        val maxGroup = m.groupValues.lastIndex
         var i = 0
         while (i < replacement.length) {
             val c = replacement[i]
+            if (c != '$' || i + 1 >= replacement.length) {
+                sb.append(c)
+                i++
+                continue
+            }
+            val next = replacement[i + 1]
             when {
-                // 反斜杠只在转义「对替换有特殊含义的字符」时才是转义符，
-                // 其余一律原样保留。此前无条件把 \X 折叠成 X，会把替换串里的
-                // JS 正则字面量毁掉：`/</Status>/gi` 被写成 `/</Statu
-                // —— 反斜杠一丢，正则字面量提前闭合，整段 <script>
-                // 直接 SyntaxError，卡片内容渲染为空。
-                // 酒馆跑在 JS 上，只有 \$ 与 \\ 是真转义，其它反斜杠原样透传。
-                c == '\\' && i + 1 < replacement.length &&
-                    (replacement[i + 1] == '$' || replacement[i + 1] == '\\') -> {
-                    sb.append(replacement[i + 1])
+                next == '$' -> {
+                    sb.append('$')
                     i += 2
                 }
-                c == '$' && i + 1 < replacement.length && replacement[i + 1] == '{' -> {
-                    val close = replacement.indexOf('}', i)
+                next == '&' -> {
+                    sb.append(m.groupValues.getOrElse(0) { "" })
+                    i += 2
+                }
+                next == '`' -> {
+                    sb.append(input, 0, m.range.first)
+                    i += 2
+                }
+                next == '\'' -> {
+                    sb.append(input, m.range.last + 1, input.length)
+                    i += 2
+                }
+                next == '{' -> {
+                    val close = replacement.indexOf('}', i + 2)
                     if (close > 0) {
                         val name = replacement.substring(i + 2, close)
-                        // m.groups[name] 对不存在的名字会抛 IllegalArgument
-                        // （"No group with name <x>"）
-                        // 替换串常是整段 HTML，里面的 ${i + 4} 属于 JS 模板字符串，
-                        // 不是组引用；JS 引擎遇到不存在的组会静默替换为空串，
-                        // 这里对齐同样的语义，否则整条替换会被异常打断。
                         sb.append(safeNamedGroup(m, name) ?: "")
                         i = close + 1
                     } else {
@@ -484,24 +499,43 @@ private object VariableLookbehind {
                         i++
                     }
                 }
-                c == '$' && i + 1 < replacement.length && replacement[i + 1] == '&' -> {
-                    sb.append(m.groupValues.getOrElse(0) { "" })
-                    i += 2
-                }
-                c == '$' -> {
-                    var j = i + 1
-                    while (j < replacement.length && replacement[j].isDigit()) j++
-                    if (j > i + 1) {
-                        val g = replacement.substring(i + 1, j).toIntOrNull() ?: 0
-                        sb.append(if (g < m.groupValues.size) m.groupValues[g] else "")
-                        i = j
+                next == '<' -> {
+                    val close = replacement.indexOf('>', i + 2)
+                    if (close > 0) {
+                        val name = replacement.substring(i + 2, close)
+                        sb.append(safeNamedGroup(m, name) ?: "")
+                        i = close + 1
                     } else {
                         sb.append('$')
                         i++
                     }
                 }
+                next.isDigit() -> {
+                    // 按 JS 规则优先尝试两位组号（若存在），否则取一位组号（$0 保留给 {{match}} 映射）
+                    val d1 = next - '0'
+                    val twoDigit = if (i + 2 < replacement.length && replacement[i + 2].isDigit()) {
+                        d1 * 10 + (replacement[i + 2] - '0')
+                    } else {
+                        -1
+                    }
+                    when {
+                        twoDigit in 1..maxGroup -> {
+                            sb.append(m.groupValues[twoDigit])
+                            i += 3
+                        }
+                        d1 in 0..maxGroup -> {
+                            sb.append(m.groupValues[d1])
+                            i += 2
+                        }
+                        else -> {
+                            // 组号超出正则实际定义的捕获组数量时按 JS 语义保留字面 `$`
+                            sb.append('$')
+                            i++
+                        }
+                    }
+                }
                 else -> {
-                    sb.append(c)
+                    sb.append('$')
                     i++
                 }
             }

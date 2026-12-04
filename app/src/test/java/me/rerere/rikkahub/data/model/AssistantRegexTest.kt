@@ -141,4 +141,62 @@ class AssistantRegexTest {
     fun `import rejects entries without scriptName or findRegex`() {
         assertEquals(0, SillyTavernRegexImporter.parse("""[{"scriptName":"a"},{"findRegex":"x"}]""").size)
     }
+
+    @Test
+    fun `html card replacement preserves js backslashes and optional capture groups`() {
+        val jsCard = """
+            ```html
+            <!doctype html><html data-state="$2$3"><body><script>
+            const close = /<\/wave_plan\s*>/i;
+            const lines = text.split('\n');
+            const rx = new RegExp('<' + tag + '>\\s*([\\s\\S]*?)');
+            const price = "$$99";
+            </script></body></html>
+            ```
+        """.trimIndent()
+        val reg = AssistantRegex(
+            id = kotlin.uuid.Uuid.random(),
+            findRegex = """/<wave_plan>\s*([\s\S]*?)(?:<(\/)wave_plan>|(?=<(content)>)|$)/i""",
+            replaceString = jsCard,
+            affectingScope = setOf(AssistantAffectScope.ASSISTANT),
+            visualOnly = true,
+        )
+        val a = assistant(reg)
+
+        val closed = "<wave_plan>计划</wave_plan>\n<content>正文</content>"
+            .replaceRegexes(a, AssistantAffectScope.ASSISTANT, visual = true)
+        assertTrue("应保留 JS 正则字面量中的 \\/ 和 \\s", closed.contains("""/<\/wave_plan\s*>/i"""))
+        assertTrue("应保留 JS 字符串里的 \\n", closed.contains("""split('\n')"""))
+        assertTrue("应保留双反斜杠 \\\\s", closed.contains("""\\s*([\\s\\S]*?)"""))
+        assertTrue("$$ 应转义为单个 $", closed.contains("const price = \"\$99\";"))
+        assertTrue("可选捕获组 $2 命中 /，未命中的 $3 应为空", closed.contains("data-state=\"/\""))
+        assertTrue("正文应保留在卡片后", closed.contains("<content>正文</content>"))
+
+        val streaming = "<wave_plan>构思中"
+            .replaceRegexes(a, AssistantAffectScope.ASSISTANT, visual = true)
+        assertTrue("流式未闭合时 $2$3 均为空", streaming.contains("data-state=\"\""))
+    }
+
+    @Test
+    fun `slash regex without g flag replaces only the first match`() {
+        val single = assistant(
+            AssistantRegex(
+                id = kotlin.uuid.Uuid.random(),
+                findRegex = "/foo/i",
+                replaceString = "BAR",
+                affectingScope = setOf(AssistantAffectScope.ASSISTANT),
+            )
+        )
+        assertEquals("BAR and foo", "foo and foo".replaceRegexes(single, AssistantAffectScope.ASSISTANT, visual = true))
+
+        val global = assistant(
+            AssistantRegex(
+                id = kotlin.uuid.Uuid.random(),
+                findRegex = "/foo/gi",
+                replaceString = "BAR",
+                affectingScope = setOf(AssistantAffectScope.ASSISTANT),
+            )
+        )
+        assertEquals("BAR and BAR", "foo and foo".replaceRegexes(global, AssistantAffectScope.ASSISTANT, visual = true))
+    }
 }

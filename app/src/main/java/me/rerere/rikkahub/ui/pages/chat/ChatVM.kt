@@ -390,6 +390,9 @@ class ChatVM(
                 messageVariables = messageVarOverlay ?: current.promptState.messageVariables,
                 currentMessageId = messageId,
                 input = inputState.textContent.text.toString(),
+                chatId = chatKey,
+                characterId = current.assistantId.toString(),
+                groupId = current.config?.groupId?.toString().orEmpty(),
             )
             handleCardRequest(world, requestJson).also { result ->
                 if (result.chatVariables != null) chatVarOverlay = result.chatVariables

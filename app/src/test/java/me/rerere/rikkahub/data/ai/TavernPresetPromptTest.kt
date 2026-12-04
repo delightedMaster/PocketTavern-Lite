@@ -196,4 +196,39 @@ class TavernPresetPromptTest {
         // Real assistant messages in history keep their role
         assertTrue(openAi.any { it.role == MessageRole.ASSISTANT && it.toText() == "hello" })
     }
+
+    @Test
+    fun `stateVarText skips blank and multiline preset rule variables while keeping short state and mvu`() {
+        val convId = Uuid.random()
+        val book = preset(squash = false)
+        val assistant = Assistant(systemPrompt = "CHAR", lorebookIds = setOf(book.id))
+        val ctx = ChatTurnContext(
+            settings = Settings(
+                lorebooks = listOf(book),
+                macroChatVariables = mapOf(
+                    convId.toString() to mapOf(
+                        "hp" to "120",
+                        "wave_empty" to "",
+                        "wave_rule_prose" to "<prose_word_ban>\n多行预设规则\n</prose_word_ban>",
+                        me.rerere.rikkahub.data.ai.cards.MVU_VARIABLE to """{"hp":120,"note":"line1\nline2"}""",
+                    )
+                ),
+            ),
+            assistant = assistant,
+            model = Model(modelId = "test"),
+            providerSetting = ProviderSetting.Claude(),
+            conversationId = convId,
+            conversationSystemPrompt = null,
+            conversationModeInjectionIds = emptySet(),
+            conversationLorebookIds = emptySet(),
+            memories = emptyList(),
+            tools = emptyList(),
+            promptState = PromptCacheState(),
+        )
+        val tail = ctx.stateVarText(null).orEmpty()
+        assertTrue(tail.contains("chat.hp=120"))
+        assertTrue(tail.contains("chat.mvu.stat_data="))
+        assertTrue(!tail.contains("wave_empty"))
+        assertTrue(!tail.contains("wave_rule_prose"))
+    }
 }
