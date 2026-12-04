@@ -48,4 +48,30 @@ class CardSegmentsTest {
             splitCardSegments(text),
         )
     }
+
+    @Test
+    fun `leading thinking card keeps trailing multi-paragraph markdown prose separate`() {
+        val card = "<style>.k{color:pink}</style>\n<!-- card -->\n<div class=\"k\"><details><summary>思考</summary></details></div>\n<script>1</script>"
+        val prose = "\n\n第一段雨夜正文。\n\n第二段便利店正文。"
+        assertEquals(
+            listOf(Html(card), Prose(prose)),
+            splitCardSegments(card + prose),
+        )
+    }
+
+    @Test
+    fun `styled details card stays together while standalone markdown details stays prose`() {
+        val styled = "<style>.kz{color:red}</style><details class=\"kz\"><summary>事件</summary><div>进度</div></details>"
+        val prose = "第一段。\n\n第二段。\n\n"
+        assertEquals(
+            listOf(Prose(prose), Html(styled)),
+            splitCardSegments(prose + styled),
+        )
+
+        val markdownDetails = "<details><summary>折叠</summary>\n\n**加粗正文**\n\n</details>"
+        assertEquals(
+            listOf(Prose(markdownDetails)),
+            splitCardSegments(markdownDetails),
+        )
+    }
 }

@@ -12,6 +12,12 @@ private val BLOCK_START = Regex(
     """^<(?:!doctype\s+html|html|body|div|style|script|iframe|table|section|canvas)\b""",
     RegexOption.IGNORE_CASE,
 )
+// 紧跟在 <style>/<div> 等卡片块之后的成对块级容器（如 <style>...</style><details>...</details>）
+// 归入同一张 HTML 卡片，保留其样式；单独出现的 <details>/<p>/<blockquote> 等仍交给 Markdown 渲染。
+private val FOLLOWING_BLOCK_START = Regex(
+    """^<(?:!doctype\s+html|html|body|div|style|script|iframe|table|section|canvas|details|article|aside|header|footer|main|nav|figure|form|p|ul|ol|blockquote|h[1-6])\b""",
+    RegexOption.IGNORE_CASE,
+)
 private val TAG_NAME = Regex("""^<(!doctype|[a-zA-Z][a-zA-Z0-9-]*)""", RegexOption.IGNORE_CASE)
 private val FENCE = Regex("""^ {0,3}(`{3,}|~{3,})""")
 
@@ -63,8 +69,17 @@ private fun htmlRunEnd(text: String, start: Int): Int? {
     var end = elementEnd(text, start) ?: return null
     while (true) {
         var next = end
-        while (next < text.length && text[next].isWhitespace()) next++
-        if (next >= text.length || !BLOCK_START.containsMatchIn(text.substring(next, minOf(text.length, next + 20)))) {
+        while (next < text.length) {
+            while (next < text.length && text[next].isWhitespace()) next++
+            if (text.startsWith("<!--", next)) {
+                val commentEnd = text.indexOf("-->", next + 4)
+                if (commentEnd < 0) return end
+                next = commentEnd + 3
+            } else {
+                break
+            }
+        }
+        if (next >= text.length || !FOLLOWING_BLOCK_START.containsMatchIn(text.substring(next, minOf(text.length, next + 32)))) {
             return end
         }
         end = elementEnd(text, next) ?: return end

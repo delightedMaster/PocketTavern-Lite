@@ -75,7 +75,6 @@ import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.MessageNode
 import me.rerere.rikkahub.data.ai.cards.CardSegment
-import me.rerere.rikkahub.data.ai.cards.isStandaloneCardHtml
 import me.rerere.rikkahub.data.ai.cards.splitCardSegments
 import me.rerere.rikkahub.data.model.replaceRegexes
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
@@ -392,7 +391,8 @@ private fun MessagePartsBlock(
                             val segments = remember(displayText, cardsEnabled) {
                                 if (cardsEnabled) splitCardSegments(displayText) else emptyList()
                             }
-                            if (!loading && cardsEnabled && isStandaloneCardHtml(displayText)) {
+                            val isStandaloneCard = segments.isNotEmpty() && segments.all { it is CardSegment.Html }
+                            if (!loading && cardsEnabled && isStandaloneCard) {
                                 HtmlCardView(
                                     messageId = messageId,
                                     html = displayText,

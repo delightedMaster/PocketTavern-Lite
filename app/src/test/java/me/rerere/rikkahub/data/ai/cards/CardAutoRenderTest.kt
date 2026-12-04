@@ -31,7 +31,15 @@ class CardAutoRenderTest {
     fun `fenced documents and mixed prose stay in Markdown for per block rendering`() {
         assertFalse(isStandaloneCardHtml("```html\n<div>ok</div>\n```"))
         assertFalse(isStandaloneCardHtml("正文\n```html\n<div>ok</div>\n```\n后文"))
+        assertFalse(
+            isStandaloneCardHtml(
+                "<style>.think{color:pink}</style>\n<div class=\"think\">思考</div>\n<script>1</script>\n\n第一段正文。\n\n第二段正文。"
+            )
+        )
+        assertFalse(isStandaloneCardHtml("<div>a</div>\n中间\n<table><tr><td>b</td></tr></table>"))
         assertTrue(isStandaloneCardHtml("  <!DOCTYPE html><html><body>ok</body></html>"))
         assertTrue(isStandaloneCardHtml("<div>ok</div>"))
+        assertTrue(isStandaloneCardHtml("<style>.a{color:red}</style>\n<div class=\"a\">ok</div><p>note</p>"))
+        assertTrue(isStandaloneCardHtml("<style>.kz{}</style><details class=\"kz\"><summary>事件</summary><div>内容</div></details>"))
     }
 }
