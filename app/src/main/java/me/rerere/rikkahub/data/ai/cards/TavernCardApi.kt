@@ -293,11 +293,13 @@ fun cardDocument(source: String, textColor: String = "", dark: Boolean = false):
     val trimmed = source.trim()
     val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
     val html = Regex("<html[^>]*>", RegexOption.IGNORE_CASE)
-    if (html.containsMatchIn(trimmed)) {
-        return if (head.containsMatchIn(trimmed)) {
-            head.replaceFirst(trimmed) { it.value + headInjection }
+    val htmlMatch = html.find(trimmed)
+    if (htmlMatch != null) {
+        val headMatch = head.find(trimmed)
+        return if (headMatch != null) {
+            trimmed.replaceRange(headMatch.range, headMatch.value + headInjection)
         } else {
-            html.replaceFirst(trimmed) { it.value + "<head>$headInjection</head>" }
+            trimmed.replaceRange(htmlMatch.range, htmlMatch.value + "<head>$headInjection</head>")
         }
     }
     return """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">$headInjection</head><body>$trimmed</body></html>"""
