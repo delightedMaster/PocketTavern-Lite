@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.1.13
+
+更新内容:
+
+- **修复流式结束后混合 HTML 卡片与正文掉格式/挤在一起**：当视觉正则在回复开头生成 HTML 美化卡片（如思考折叠栏 `<style>...</style><div>...</div><script>...</script>`），后面紧跟普通 Markdown 正文时，流式结束不再误判为整条独立 HTML 而整条塞进 WebView。现在只要包含正文片段，流式结束后继续按段渲染，正文保持正常分段、空行、对话高亮与非 HTML 标签原文显示；同时支持 `<style>...</style><details>...</details>` 等相邻样式卡片保持合并渲染，单独出现的 Markdown `<details>` 仍走原生折叠块。
+- **正则组开关、预设单选互斥及对话引号/全角括号样式（#33）**：支持正则分组整体开关、预设单选互斥绑定，以及对话引号着色与全角括号心理描写样式。
+- **内置预设**：新增 `presets/lightnovel-companion.json` 轻小说伴读预设。
+
+Updates:
+
+- **Fixed prose losing paragraphs and blank lines after streaming when mixed with HTML cards**: when a visual regex places an HTML card (such as a thinking box `<style>...</style><div>...</div><script>...</script>`) before regular Markdown prose, finishing streaming no longer routes the entire message into a single WebView. Messages containing prose segments stay on segmented rendering so paragraph breaks, blank lines, dialogue highlighting, and non-HTML angle-bracket tokens remain intact. Adjacent styled blocks like `<style>...</style><details>...</details>` stay together in one card while standalone Markdown `<details>` still renders natively.
+- **Regex group toggles, exclusive preset selection, and dialogue/parenthesis styling (#33)**: added group-level regex toggles, mutually exclusive preset selection, and dialogue quote + fullwidth parenthesis styling.
+- **Built-in preset**: added `presets/lightnovel-companion.json`.
+
 ## 0.1.12
 
 更新内容:
