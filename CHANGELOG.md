@@ -6,14 +6,22 @@
 
 更新内容:
 
-- **修复流式结束后混合 HTML 卡片与正文掉格式/挤在一起**：当视觉正则在回复开头生成 HTML 美化卡片（如思考折叠栏 `<style>...</style><div>...</div><script>...</script>`），后面紧跟普通 Markdown 正文时，流式结束不再误判为整条独立 HTML 而整条塞进 WebView。现在只要包含正文片段，流式结束后继续按段渲染，正文保持正常分段、空行、对话高亮与非 HTML 标签原文显示；同时支持 `<style>...</style><details>...</details>` 等相邻样式卡片保持合并渲染，单独出现的 Markdown `<details>` 仍走原生折叠块。
-- **正则组开关、预设单选互斥及对话引号/全角括号样式（#33）**：支持正则分组整体开关、预设单选互斥绑定，以及对话引号着色与全角括号心理描写样式。
+- **修复流式结束后混合 HTML 卡片与正文掉格式/挤在一起（#34）**：当视觉正则在回复开头生成 HTML 美化卡片（如思考折叠栏 `<style>...</style><div>...</div><script>...</script>`），后面紧跟普通 Markdown 正文时，流式结束不再误判为整条独立 HTML 而整条塞进 WebView。现在只要包含正文片段，流式结束后继续按段渲染，正文保持正常分段、空行、对话高亮与非 HTML 标签原文显示；同时支持 `<style>...</style><details>...</details>` 等相邻样式卡片保持合并渲染，单独出现的 Markdown `<details>` 仍走原生折叠块。
+- **适配「我即浪潮」等复杂酒馆预设与前端卡片（#35）**：
+  - 正则替换全面对齐 JS `String.prototype.replace` 语义，原样保留替换串中的所有反斜杠（解决前端卡 `<script>` 内 `\/`、`\n`、`\s`、`\\` 被吞导致 `SyntaxError` 卡片白屏的问题），并按 `/g` 标志区分单次/全局替换；
+  - 修复 `PlaceholderTransformer` 首步 `allowVarMutations` 取反导致 `{{setvar}}` 全部未执行的问题，展开后自动清理纯 `{{setvar}}` / `{{// 注释}}` 产生的空 `system` 消息，且 `stateVarText` 不再把预设内部多行模板变量重复注入对话尾注；
+  - 卡片桥接新增 `window.SillyTavern.getContext()`（支持行动选项卡片「直接发送」）并修复 `getChatMessages` 越界区间返回旧楼层的问题。
+- **正则组开关、预设单选互斥及对话引号/全角括号样式（#33）**：全局正则页每个正则组支持独立开关，预设支持单选互斥绑定，新增对话引号着色与全角括号心理描写样式。
 - **内置预设**：新增 `presets/lightnovel-companion.json` 轻小说伴读预设。
 
 Updates:
 
-- **Fixed prose losing paragraphs and blank lines after streaming when mixed with HTML cards**: when a visual regex places an HTML card (such as a thinking box `<style>...</style><div>...</div><script>...</script>`) before regular Markdown prose, finishing streaming no longer routes the entire message into a single WebView. Messages containing prose segments stay on segmented rendering so paragraph breaks, blank lines, dialogue highlighting, and non-HTML angle-bracket tokens remain intact. Adjacent styled blocks like `<style>...</style><details>...</details>` stay together in one card while standalone Markdown `<details>` still renders natively.
-- **Regex group toggles, exclusive preset selection, and dialogue/parenthesis styling (#33)**: added group-level regex toggles, mutually exclusive preset selection, and dialogue quote + fullwidth parenthesis styling.
+- **Fixed prose losing paragraphs and blank lines after streaming when mixed with HTML cards (#34)**: when a visual regex places an HTML card (such as a thinking box `<style>...</style><div>...</div><script>...</script>`) before regular Markdown prose, finishing streaming no longer routes the entire message into a single WebView. Messages containing prose segments stay on segmented rendering so paragraph breaks, blank lines, dialogue highlighting, and non-HTML angle-bracket tokens remain intact. Adjacent styled blocks like `<style>...</style><details>...</details>` stay together in one card while standalone Markdown `<details>` still renders natively.
+- **Compatibility for complex SillyTavern presets & HTML/JS cards such as "我即浪潮" (#35)**:
+  - Aligned regex replacement with JS `String.prototype.replace` semantics so backslashes inside `<script>` cards (`\/`, `\n`, `\s`, `\\`) are preserved instead of stripped, and honored the `/g` flag for single vs global replacement;
+  - Fixed inverted `allowVarMutations` on the first step of each turn so `{{setvar}}`/`{{getvar}}` preset rules execute properly, dropped empty synthetic messages produced by `{{setvar}}`/`{{// comment}}` entries, and stopped `stateVarText` from dumping blank or multi-line preset template variables into the tail;
+  - Exposed `window.SillyTavern.getContext()` for option cards' direct-send mode and fixed out-of-bounds `getChatMessages` ranges returning the last existing message.
+- **Regex group toggles, exclusive preset selection, and dialogue/parenthesis styling (#33)**: added per-group regex toggle switches, mutually exclusive preset selection, and dialogue quote + fullwidth parenthesis styling.
 - **Built-in preset**: added `presets/lightnovel-companion.json`.
 
 ## 0.1.12
