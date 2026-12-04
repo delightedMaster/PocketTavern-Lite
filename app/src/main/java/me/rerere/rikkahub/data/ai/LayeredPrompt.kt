@@ -283,10 +283,17 @@ internal fun ChatTurnContext.toolText(messages: List<UIMessage>): String? {
 }
 
 internal fun ChatTurnContext.stateVarText(latestMessageId: String?): String? {
+    fun includeInStateTail(key: String, value: String): Boolean {
+        if (value.isBlank()) return false
+        if (key == me.rerere.rikkahub.data.ai.cards.MVU_VARIABLE) return true
+        // 预设内部通过 {{setvar}}/{{getvar}} 拼装的大段多行提示词规则不应再以 chat.k=v 重复倾倒进尾注
+        return '\n' !in value && value.length <= 200
+    }
     val id = conversationId.toString()
-    val chat = settings.macroChatVariables[id].orEmpty().toSortedMap()
-    val global = settings.macroGlobalVariables.toSortedMap()
-    val message = latestMessageId?.let { promptState.messageVariables[it] }.orEmpty().toSortedMap()
+    val chat = settings.macroChatVariables[id].orEmpty().filter { (k, v) -> includeInStateTail(k, v) }.toSortedMap()
+    val global = settings.macroGlobalVariables.filter { (k, v) -> includeInStateTail(k, v) }.toSortedMap()
+    val message = latestMessageId?.let { promptState.messageVariables[it] }.orEmpty()
+        .filter { (k, v) -> includeInStateTail(k, v) }.toSortedMap()
     if (chat.isEmpty() && global.isEmpty() && message.isEmpty()) return null
     return buildString {
         global.forEach { (key, value) -> appendLine("global.$key=$value") }

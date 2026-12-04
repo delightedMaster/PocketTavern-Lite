@@ -196,4 +196,20 @@ class TavernCardApiTest {
         assertTrue(read.responseJson.contains(""""message":"second""""))
         assertTrue(TAVERN_CARD_SHIM.contains("getCurrentMessageId"))
     }
+
+    @Test
+    fun `sillytavern getContext exposes chat identifiers and out-of-bounds range returns empty`() {
+        val ctxWorld = world().copy(chatId = "chat-42", characterId = "char-7", groupId = "")
+        val ctx = handleCardRequest(ctxWorld, """{"op":"getContext","payload":{}}""")
+        assertTrue(ctx.responseJson.contains(""""chatId":"chat-42""""))
+        assertTrue(ctx.responseJson.contains(""""characterId":"char-7""""))
+        assertTrue(ctx.responseJson.contains(""""onlineStatus":"connected""""))
+        assertTrue(TAVERN_CARD_SHIM.contains("window.SillyTavern"))
+        assertTrue(TAVERN_CARD_SHIM.contains("getCurrentChatId"))
+
+        // 选项卡片提交后轮询 (lastId+1)-(lastId+4)，越界区间必须返回空列表而不是最后一个旧楼层
+        assertEquals(emptyList<CardMessage>(), selectMessages(messages, JsonPrimitive("3-6")))
+        assertEquals(emptyList<CardMessage>(), selectMessages(messages, JsonPrimitive("10-12")))
+        assertEquals(listOf(messages[2]), selectMessages(messages, JsonPrimitive("2-5")))
+    }
 }
