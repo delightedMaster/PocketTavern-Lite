@@ -158,9 +158,19 @@ const val MVU_VARIABLE = "mvu.stat_data"
 
 fun looksLikeCardHtml(text: String): Boolean = CARD_TAG.containsMatchIn(text)
 
-/** Only standalone raw HTML bypasses Markdown. Fenced blocks are handled by the Markdown parser. */
-fun isStandaloneCardHtml(text: String): Boolean = CARD_TAG.find(text.trimStart())?.range?.first == 0 ||
-    text.trimStart().startsWith("<!doctype html", ignoreCase = true)
+/**
+ * Only standalone raw HTML bypasses Markdown. Fenced blocks are handled by the Markdown parser,
+ * and messages that mix leading/embedded HTML cards with Markdown prose stay on [splitCardSegments]
+ * so prose keeps paragraph breaks and Markdown formatting after streaming completes.
+ */
+fun isStandaloneCardHtml(text: String): Boolean {
+    val trimmed = text.trimStart()
+    val startsWithCardTag = CARD_TAG.find(trimmed)?.range?.first == 0 ||
+        trimmed.startsWith("<!doctype html", ignoreCase = true)
+    if (!startsWithCardTag) return false
+    val segments = splitCardSegments(text)
+    return segments.isNotEmpty() && segments.all { it is CardSegment.Html }
+}
 
 fun shouldRenderCardCode(language: String?, code: String, closed: Boolean): Boolean {
     if (!closed || code.isBlank()) return false
